@@ -9,15 +9,11 @@ import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { Menu } from 'lucide-react'
 
 export function TodoApp() {
-  const { sidebarOpen, setSidebarOpen, fetchTasks, fetchLists, activeView, editingTask } = useTodoStore()
+  const { sidebarOpen, setSidebarOpen, init, activeView, editingTask } = useTodoStore()
 
   useEffect(() => {
-    fetchLists()
-  }, [fetchLists])
-
-  useEffect(() => {
-    fetchTasks()
-  }, [fetchTasks, activeView])
+    init()
+  }, [init])
 
   return (
     <div className="flex h-screen bg-white overflow-hidden">

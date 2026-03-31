@@ -6,6 +6,7 @@ import { TaskInput } from '@/components/task-input'
 import { format } from 'date-fns'
 import { ru } from 'date-fns/locale'
 import { CheckCircle2, Sun, Star, Calendar, Inbox, ListTodo, ClipboardList } from 'lucide-react'
+import { useMemo } from 'react'
 
 const viewConfig: Record<string, { title: string; subtitle?: string; icon: React.ReactNode; suggestion: string }> = {
   'my-day': {
@@ -37,7 +38,28 @@ const viewConfig: Record<string, { title: string; subtitle?: string; icon: React
 }
 
 export function TaskView() {
-  const { activeView, tasks, lists, loading } = useTodoStore()
+  const { activeView, tasks, lists } = useTodoStore()
+
+  const filteredTasks = useMemo(() => {
+    const defaultList = lists.find((l) => l.isDefault)
+
+    if (activeView === 'inbox') {
+      return tasks.filter((t) => t.listId === defaultList?.id && !t.completed)
+    }
+    if (activeView === 'my-day') {
+      return tasks.filter((t) => t.myDay && !t.completed)
+    }
+    if (activeView === 'important') {
+      return tasks.filter((t) => t.important && !t.completed)
+    }
+    if (activeView === 'planned') {
+      return tasks.filter((t) => t.dueDate && !t.completed).sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''))
+    }
+    if (activeView === 'completed') {
+      return tasks.filter((t) => t.completed).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    }
+    return tasks.filter((t) => t.listId === activeView && !t.completed)
+  }, [activeView, tasks, lists])
 
   const customList = lists.find((l) => l.id === activeView)
   const config = viewConfig[activeView] || {
@@ -69,20 +91,19 @@ export function TaskView() {
       <div className="flex-1 overflow-y-auto px-6 pb-6">
         {!isCompletedView && <TaskInput />}
 
-        {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="w-6 h-6 border-2 border-gray-200 border-t-[#0078D4] rounded-full animate-spin" />
-          </div>
-        ) : tasks.length === 0 ? (
+        {filteredTasks.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-center">
             <ClipboardList className="w-16 h-16 text-gray-200 mb-4" />
             <p className="text-gray-400 text-sm">{config.suggestion}</p>
           </div>
         ) : (
           <div className="mt-4 space-y-0.5">
-            {tasks.map((task) => (
-              <TaskItem key={task.id} task={task} />
-            ))}
+            {filteredTasks.map((task) => {
+              const list = lists.find((l) => l.id === task.listId)
+              return (
+                <TaskItem key={task.id} task={{ ...task, list: list ? { id: list.id, name: list.name, color: list.color, icon: list.icon } : undefined }} />
+              )
+            })}
           </div>
         )}
       </div>
