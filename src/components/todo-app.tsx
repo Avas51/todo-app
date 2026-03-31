@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
-import { useTodoStore } from '@/store/todo-store'
+import { useTodoStore, initializeStore } from '@/store/todo-store'
 import { Sidebar } from '@/components/sidebar'
 import { TaskView } from '@/components/task-view'
 import { EditTaskDialog } from '@/components/edit-task-dialog'
@@ -9,11 +9,11 @@ import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { Menu } from 'lucide-react'
 
 export function TodoApp() {
-  const { sidebarOpen, setSidebarOpen, init, activeView, editingTask } = useTodoStore()
+  const { sidebarOpen, setSidebarOpen, activeView, editingTask } = useTodoStore()
 
   useEffect(() => {
-    init()
-  }, [init])
+    initializeStore()
+  }, [])
 
   return (
     <div className="flex h-screen bg-white overflow-hidden">

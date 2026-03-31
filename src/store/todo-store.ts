@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-interface Task {
+export interface Task {
   id: string
   title: string
   note?: string | null
@@ -15,7 +15,7 @@ interface Task {
   list?: { id: string; name: string; color: string; icon: string }
 }
 
-interface TaskList {
+export interface TaskList {
   id: string
   name: string
   color: string
@@ -30,12 +30,10 @@ interface TodoStore {
   lists: TaskList[]
   editingTask: Task | null
   sidebarOpen: boolean
-  initialized: boolean
 
   setActiveView: (view: string) => void
   setSidebarOpen: (open: boolean) => void
   setEditingTask: (task: Task | null) => void
-  init: () => void
   addTask: (title: string, listId?: string) => void
   updateTask: (id: string, data: Partial<Task>) => void
   deleteTask: (id: string) => void
@@ -61,59 +59,45 @@ const defaultLists: TaskList[] = [
   { id: 'shopping', name: 'Покупки', color: '#F7630C', icon: '🛒', isDefault: false, order: 3 },
 ]
 
+let tasksCache: Task[] | null = null
+let listsCache: TaskList[] | null = null
+
 function loadTasks(): Task[] {
-  if (typeof window === 'undefined') return []
+  if (tasksCache !== null) return tasksCache
   try {
     const data = localStorage.getItem(STORAGE_TASKS)
-    return data ? JSON.parse(data) : []
+    tasksCache = data ? JSON.parse(data) : []
   } catch {
-    return []
+    tasksCache = []
   }
+  return tasksCache
 }
 
 function loadLists(): TaskList[] {
-  if (typeof window === 'undefined') return []
+  if (listsCache !== null) return listsCache
   try {
     const data = localStorage.getItem(STORAGE_LISTS)
-    if (!data) {
+    if (data) {
+      listsCache = JSON.parse(data)
+    } else {
+      listsCache = [...defaultLists]
       localStorage.setItem(STORAGE_LISTS, JSON.stringify(defaultLists))
-      return defaultLists
     }
-    return JSON.parse(data)
   } catch {
-    return defaultLists
+    listsCache = [...defaultLists]
+    localStorage.setItem(STORAGE_LISTS, JSON.stringify(defaultLists))
   }
+  return listsCache
 }
 
 function saveTasks(tasks: Task[]) {
-  if (typeof window === 'undefined') return
+  tasksCache = [...tasks]
   localStorage.setItem(STORAGE_TASKS, JSON.stringify(tasks))
 }
 
 function saveLists(lists: TaskList[]) {
-  if (typeof window === 'undefined') return
+  listsCache = [...lists]
   localStorage.setItem(STORAGE_LISTS, JSON.stringify(lists))
-}
-
-function getFilteredTasks(tasks: Task[], activeView: string, lists: TaskList[]): Task[] {
-  const defaultList = lists.find((l) => l.isDefault)
-
-  if (activeView === 'inbox') {
-    return tasks.filter((t) => t.listId === defaultList?.id && !t.completed)
-  }
-  if (activeView === 'my-day') {
-    return tasks.filter((t) => t.myDay && !t.completed)
-  }
-  if (activeView === 'important') {
-    return tasks.filter((t) => t.important && !t.completed)
-  }
-  if (activeView === 'planned') {
-    return tasks.filter((t) => t.dueDate && !t.completed).sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''))
-  }
-  if (activeView === 'completed') {
-    return tasks.filter((t) => t.completed).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-  }
-  return tasks.filter((t) => t.listId === activeView && !t.completed)
 }
 
 export const useTodoStore = create<TodoStore>((set, get) => ({
@@ -122,137 +106,174 @@ export const useTodoStore = create<TodoStore>((set, get) => ({
   lists: [],
   editingTask: null,
   sidebarOpen: false,
-  initialized: false,
 
   setActiveView: (view) => set({ activeView: view, sidebarOpen: false }),
-
   setSidebarOpen: (open) => set({ sidebarOpen: open }),
-
   setEditingTask: (task) => set({ editingTask: task }),
 
-  init: () => {
-    const tasks = loadTasks()
-    const lists = loadLists()
-    set({ tasks, lists, initialized: true })
-  },
-
   addTask: (title, listId) => {
-    const { lists, activeView } = get()
-    let targetListId = listId
+    try {
+      const { lists, activeView } = get()
+      let targetListId = listId
 
-    if (!targetListId) {
-      if (['inbox', 'my-day', 'important', 'planned'].includes(activeView)) {
-        const defaultList = lists.find((l) => l.isDefault)
-        targetListId = defaultList?.id
-      } else {
-        targetListId = activeView
+      if (!targetListId) {
+        if (['inbox', 'my-day', 'important', 'planned'].includes(activeView)) {
+          const defaultList = lists.find((l) => l.isDefault)
+          targetListId = defaultList?.id
+        } else {
+          targetListId = activeView
+        }
       }
+
+      if (!targetListId) return
+
+      const allTasks = loadTasks()
+      const maxOrder = allTasks.filter((t) => t.listId === targetListId).reduce((max, t) => Math.max(max, t.order), -1)
+
+      const newTask: Task = {
+        id: generateId(),
+        title,
+        completed: false,
+        important: false,
+        myDay: false,
+        listId: targetListId,
+        order: maxOrder + 1,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }
+
+      allTasks.push(newTask)
+      saveTasks(allTasks)
+      set({ tasks: allTasks })
+    } catch (e) {
+      console.error('addTask error:', e)
     }
-
-    if (!targetListId) return
-
-    const allTasks = loadTasks()
-    const maxOrder = allTasks.filter((t) => t.listId === targetListId).reduce((max, t) => Math.max(max, t.order), -1)
-
-    const newTask: Task = {
-      id: generateId(),
-      title,
-      completed: false,
-      important: false,
-      myDay: false,
-      listId: targetListId,
-      order: maxOrder + 1,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }
-
-    allTasks.push(newTask)
-    saveTasks(allTasks)
-    set({ tasks: allTasks })
   },
 
   updateTask: (id, data) => {
-    const allTasks = loadTasks()
-    const index = allTasks.findIndex((t) => t.id === id)
-    if (index !== -1) {
-      allTasks[index] = { ...allTasks[index], ...data, updatedAt: new Date().toISOString() }
-      saveTasks(allTasks)
-      set({ tasks: allTasks })
+    try {
+      const allTasks = loadTasks()
+      const index = allTasks.findIndex((t) => t.id === id)
+      if (index !== -1) {
+        allTasks[index] = { ...allTasks[index], ...data, updatedAt: new Date().toISOString() }
+        saveTasks(allTasks)
+        set({ tasks: allTasks })
+      }
+    } catch (e) {
+      console.error('updateTask error:', e)
     }
   },
 
   deleteTask: (id) => {
-    const allTasks = loadTasks().filter((t) => t.id !== id)
-    saveTasks(allTasks)
-    set({ tasks: allTasks })
+    try {
+      const allTasks = loadTasks().filter((t) => t.id !== id)
+      saveTasks(allTasks)
+      set({ tasks: allTasks })
+    } catch (e) {
+      console.error('deleteTask error:', e)
+    }
   },
 
   toggleComplete: (id) => {
-    const allTasks = loadTasks()
-    const index = allTasks.findIndex((t) => t.id === id)
-    if (index !== -1) {
-      allTasks[index] = { ...allTasks[index], completed: !allTasks[index].completed, updatedAt: new Date().toISOString() }
-      saveTasks(allTasks)
-      set({ tasks: allTasks })
+    try {
+      const allTasks = loadTasks()
+      const index = allTasks.findIndex((t) => t.id === id)
+      if (index !== -1) {
+        allTasks[index] = { ...allTasks[index], completed: !allTasks[index].completed, updatedAt: new Date().toISOString() }
+        saveTasks(allTasks)
+        set({ tasks: allTasks })
+      }
+    } catch (e) {
+      console.error('toggleComplete error:', e)
     }
   },
 
   toggleImportant: (id) => {
-    const allTasks = loadTasks()
-    const index = allTasks.findIndex((t) => t.id === id)
-    if (index !== -1) {
-      allTasks[index] = { ...allTasks[index], important: !allTasks[index].important, updatedAt: new Date().toISOString() }
-      saveTasks(allTasks)
-      set({ tasks: allTasks })
+    try {
+      const allTasks = loadTasks()
+      const index = allTasks.findIndex((t) => t.id === id)
+      if (index !== -1) {
+        allTasks[index] = { ...allTasks[index], important: !allTasks[index].important, updatedAt: new Date().toISOString() }
+        saveTasks(allTasks)
+        set({ tasks: allTasks })
+      }
+    } catch (e) {
+      console.error('toggleImportant error:', e)
     }
   },
 
   toggleMyDay: (id) => {
-    const allTasks = loadTasks()
-    const index = allTasks.findIndex((t) => t.id === id)
-    if (index !== -1) {
-      allTasks[index] = { ...allTasks[index], myDay: !allTasks[index].myDay, updatedAt: new Date().toISOString() }
-      saveTasks(allTasks)
-      set({ tasks: allTasks })
+    try {
+      const allTasks = loadTasks()
+      const index = allTasks.findIndex((t) => t.id === id)
+      if (index !== -1) {
+        allTasks[index] = { ...allTasks[index], myDay: !allTasks[index].myDay, updatedAt: new Date().toISOString() }
+        saveTasks(allTasks)
+        set({ tasks: allTasks })
+      }
+    } catch (e) {
+      console.error('toggleMyDay error:', e)
     }
   },
 
   addList: (name, color, icon) => {
-    const allLists = loadLists()
-    const maxOrder = allLists.reduce((max, l) => Math.max(max, l.order), -1)
-    const newList: TaskList = {
-      id: generateId(),
-      name,
-      color,
-      icon,
-      isDefault: false,
-      order: maxOrder + 1,
+    try {
+      const allLists = loadLists()
+      const maxOrder = allLists.reduce((max, l) => Math.max(max, l.order), -1)
+      const newList: TaskList = {
+        id: generateId(),
+        name,
+        color,
+        icon,
+        isDefault: false,
+        order: maxOrder + 1,
+      }
+      allLists.push(newList)
+      saveLists(allLists)
+      set({ lists: allLists })
+    } catch (e) {
+      console.error('addList error:', e)
     }
-    allLists.push(newList)
-    saveLists(allLists)
-    set({ lists: allLists })
   },
 
   deleteList: (id) => {
-    let allLists = loadLists().filter((l) => l.id !== id)
-    saveLists(allLists)
-    const allTasks = loadTasks().filter((t) => t.listId !== id)
-    saveTasks(allTasks)
-    const { activeView } = get()
-    if (activeView === id) {
-      set({ activeView: 'inbox', lists: allLists, tasks: allTasks })
-    } else {
-      set({ lists: allLists, tasks: allTasks })
+    try {
+      const allLists = loadLists().filter((l) => l.id !== id)
+      saveLists(allLists)
+      const allTasks = loadTasks().filter((t) => t.listId !== id)
+      saveTasks(allTasks)
+      const { activeView } = get()
+      if (activeView === id) {
+        set({ activeView: 'inbox', lists: allLists, tasks: allTasks })
+      } else {
+        set({ lists: allLists, tasks: allTasks })
+      }
+    } catch (e) {
+      console.error('deleteList error:', e)
     }
   },
 
   updateList: (id, data) => {
-    const allLists = loadLists()
-    const index = allLists.findIndex((l) => l.id === id)
-    if (index !== -1) {
-      allLists[index] = { ...allLists[index], ...data }
-      saveLists(allLists)
-      set({ lists: allLists })
+    try {
+      const allLists = loadLists()
+      const index = allLists.findIndex((l) => l.id === id)
+      if (index !== -1) {
+        allLists[index] = { ...allLists[index], ...data }
+        saveLists(allLists)
+        set({ lists: allLists })
+      }
+    } catch (e) {
+      console.error('updateList error:', e)
     }
   },
 }))
+
+// Initializer — call once on app start
+export function initializeStore() {
+  const state = useTodoStore.getState()
+  if (state.tasks.length === 0 && state.lists.length === 0) {
+    const tasks = loadTasks()
+    const lists = loadLists()
+    useTodoStore.setState({ tasks, lists })
+  }
+}
